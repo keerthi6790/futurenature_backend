@@ -141,6 +141,19 @@ erDiagram
   DateTime createdAt
   DateTime updatedAt
 }
+"Blog" {
+  String id PK
+  String title
+  String subtitle
+  String description
+  String imageUrl
+  String redirectionLink "nullable"
+  Int order
+  Boolean isActive
+  Boolean isDeleted
+  DateTime createdAt
+  DateTime updatedAt
+}
 "Product" }o--o| "Category" : category
 "Review" }o--|| "User" : addedBy
 "Review" }o--|| "Product" : Product
@@ -326,5 +339,21 @@ Properties as follows:
 - `category_name`:
 - `category_id`:
 - `category_image`:
+- `createdAt`:
+- `updatedAt`:
+
+### `Blog`
+
+Properties as follows:
+
+- `id`:
+- `title`:
+- `subtitle`:
+- `description`:
+- `imageUrl`:
+- `redirectionLink`:
+- `order`:
+- `isActive`:
+- `isDeleted`:
 - `createdAt`:
 - `updatedAt`:

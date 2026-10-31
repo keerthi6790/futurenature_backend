@@ -65,6 +65,7 @@ export const createOrder = async (
         items: {
           create: cart.cart_item.map((item) => ({
             productId: item.productId,
+            variantId: item.variantId,
             selected_quantity: item.selected_quantity,
             total_price: item.total_price,
             discounted_price: item.discounted_price,

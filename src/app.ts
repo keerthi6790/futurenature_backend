@@ -20,6 +20,10 @@ import { bannerSchemas } from "./routes/banner/banner.schema";
 import { BannerRoutes } from "./routes/banner/banner.route";
 import { categorySchemas } from "./routes/category/category.schema";
 import { CategoryRoutes } from "./routes/category/category.route";
+import { blogSchemas } from "./routes/blog/blog.schema";
+import { BlogRoutes } from "./routes/blog/blog.route";
+import { uploadSchemas } from "./routes/upload/upload.schema";
+import { UploadRoutes } from "./routes/upload/upload.route";
 import fastifyCors from "@fastify/cors";
 import fastifySwagger from "@fastify/swagger";
 import fastifySwaggerUi from "@fastify/swagger-ui";
@@ -74,10 +78,14 @@ server.decorate(
     if (!token) {
       return reply.status(401).send({ message: "Login First" });
     }
-    // here decoded will be a different type by default but we want it to be of user-payload type
-    const decoded = req.jwt.verify<FastifyJWT["user"]>(token);
-
-    req.user = decoded;
+    try {
+      const decoded = req.jwt.verify<FastifyJWT["user"]>(token);
+      req.user = decoded;
+    } catch (err) {
+      return reply
+        .status(401)
+        .send({ message: "Session expired or invalid, please login again" });
+    }
   },
 );
 
@@ -130,6 +138,8 @@ for (let schema of [
   ...contactSchemas,
   ...bannerSchemas,
   ...categorySchemas,
+  ...blogSchemas,
+  ...uploadSchemas,
 ]) {
   server.addSchema(schema);
 }
@@ -146,6 +156,8 @@ server.register(PaymentRoutes, { prefix: "api/payment" });
 server.register(OrderRoutes, { prefix: "api/order" });
 server.register(BannerRoutes, { prefix: "api/banner" });
 server.register(CategoryRoutes, { prefix: "api/category" });
+server.register(BlogRoutes, { prefix: "api/blog" });
+server.register(UploadRoutes, { prefix: "api/upload" });
 
 server
   .listen({ port: 8081, host: "0.0.0.0" })

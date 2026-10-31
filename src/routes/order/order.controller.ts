@@ -15,6 +15,7 @@ export const getOrderById = async (
         items: {
           include: {
             product: true,
+            variant: true,
           },
         },
         address: true,
@@ -65,6 +66,7 @@ export const getAllOrders = async (
         items: {
           include: {
             product: true,
+            variant: true,
           },
         },
         address: true,
@@ -105,6 +107,7 @@ export const getMyOrders = async (
         items: {
           include: {
             product: true,
+            variant: true,
           },
         },
         address: true,

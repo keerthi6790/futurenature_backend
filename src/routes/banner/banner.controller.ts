@@ -1,7 +1,7 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { ZodAddBannerRequestSchema, ZodUpdateBannerRequestSchema } from "./banner.schema";
 import prisma from "../../utils/Prisma";
-import { uploadToS3 } from "../../utils/s3.utils";
+import { uploadToS3, deleteFromS3 } from "../../utils/s3.utils";
 
 export const formatBanner = (b: any) => {
   if (!b) return b;
@@ -184,6 +184,17 @@ export const DeleteBanner = async (
         status: false,
         message: "You don't have access to delete a banner (Admin only)",
       });
+    }
+
+    const banner = await (prisma as any).banner.findUnique({
+      where: { id },
+    });
+
+    if (banner?.desktopImageUrl) {
+      await deleteFromS3(banner.desktopImageUrl);
+    }
+    if (banner?.mobileImageUrl) {
+      await deleteFromS3(banner.mobileImageUrl);
     }
 
     await (prisma as any).banner.delete({

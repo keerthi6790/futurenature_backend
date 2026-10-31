@@ -2,7 +2,12 @@ import { buildJsonSchemas } from "fastify-zod";
 import * as z from "zod";
 
 const AddAddressRequestSchema = z.object({
-  receiverName: z.string().optional(),
+  receiverName: z
+    .string({
+      required_error: "Receiver's name is mandatory",
+    })
+    .trim()
+    .min(1, { message: "Receiver's name is mandatory" }),
   label: z.string().default("Home"),
   address1: z.string({
     required_error: "Address 1 is mandatory",
@@ -41,7 +46,13 @@ const AddAddressRequestSchema = z.object({
 });
 
 const EditAddressRequestSchema = z.object({
-  receiverName: z.string().optional(),
+  receiverName: z
+    .string({
+      required_error: "Receiver's name is mandatory",
+    })
+    .trim()
+    .min(1, { message: "Receiver's name cannot be empty" })
+    .optional(),
   label: z.string().optional(),
   address1: z
     .string({

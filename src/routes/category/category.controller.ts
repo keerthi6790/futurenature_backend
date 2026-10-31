@@ -5,7 +5,7 @@ import {
   ZodAssignProductsRequestSchema,
 } from "./category.schema";
 import prisma from "../../utils/Prisma";
-import { uploadToS3 } from "../../utils/s3.utils";
+import { uploadToS3, deleteFromS3 } from "../../utils/s3.utils";
 
 export const formatCategory = (cat: any) => {
   if (!cat) return cat;
@@ -138,6 +138,14 @@ export const DeleteCategory = async (
         status: false,
         message: "You don't have access to delete categories (Admin only)",
       });
+    }
+
+    const category = await (prisma as any).category.findUnique({
+      where: { id },
+    });
+
+    if (category?.category_image) {
+      await deleteFromS3(category.category_image);
     }
 
     // Unlink products first
