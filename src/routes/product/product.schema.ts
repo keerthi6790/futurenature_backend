@@ -1,6 +1,25 @@
 import { buildJsonSchemas } from "fastify-zod";
 import z from "zod";
 
+const ProductVariantSchema = z.object({
+  id: z.string().optional(),
+  name: z.string({
+    required_error: "Variant name is required",
+  }),
+  imageUrl: z.string().nullable().optional(),
+  price: z.string({
+    required_error: "Variant price is required",
+  }),
+  discountedType: z.enum(["percentage", "mrp"]).optional(),
+  discountedAmount: z.string().optional(),
+  sellingPrice: z.string().optional(),
+  availableQuantity: z.string().optional(),
+  discounted_type: z.enum(["percentage", "mrp"]).optional(),
+  discounted_amount: z.string().optional(),
+  selling_price: z.string().optional(),
+  available_quantity: z.string().optional(),
+});
+
 const AddProductsRequestSchme = z.object({
   productName: z.string({
     required_error: "Product Name is Required",
@@ -35,6 +54,8 @@ const AddProductsRequestSchme = z.object({
       required_error: "Available Quantity is Required",
     })
     .optional(),
+  categoryId: z.string().nullable().optional(),
+  variants: z.array(ProductVariantSchema).optional(),
 });
 
 const UpdateProductsRequestSchme = AddProductsRequestSchme.partial();

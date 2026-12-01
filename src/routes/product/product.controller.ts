@@ -17,6 +17,8 @@ export const AddProducts = async (
     discountedType,
     productNameTamil,
     availableQuantity,
+    categoryId,
+    variants,
   } = request.body;
 
   try {
@@ -44,6 +46,55 @@ export const AddProducts = async (
       })
     );
 
+    // Process Variants
+    let processedVariants: any[] = [];
+    if (variants && Array.isArray(variants) && variants.length > 0) {
+      processedVariants = await Promise.all(
+        variants.map(async (v: any, index: number) => {
+          const vPrice = v.price || price;
+          const vDiscType = v.discountedType || v.discounted_type || discountedType || "percentage";
+          const vDiscAmount = v.discountedAmount || v.discounted_amount || discountedAmount || "0";
+          let vSellingPrice = 0;
+          if (vDiscType === "percentage") {
+            vSellingPrice = Math.round(+vPrice - +vPrice * (+vDiscAmount / 100));
+          } else if (vDiscType === "mrp") {
+            vSellingPrice = Math.round(+vPrice - +vDiscAmount);
+          }
+
+          let vImg = v.imageUrl || null;
+          if (vImg && (vImg.startsWith("data:image/") || vImg.length > 500)) {
+            vImg = await uploadToS3(vImg, `${productName}-variant-${index}.jpg`);
+          }
+
+          const vQty = v.availableQuantity !== undefined
+            ? +v.availableQuantity
+            : (v.available_quantity !== undefined ? +v.available_quantity : 5);
+
+          return {
+            name: v.name,
+            imageUrl: vImg || (processedImageUrls[0] || null),
+            price: String(vPrice),
+            discounted_type: vDiscType,
+            discounted_amount: String(vDiscAmount),
+            selling_price: String(vSellingPrice),
+            available_quantity: vQty,
+          };
+        })
+      );
+    } else {
+      processedVariants = [
+        {
+          name: "Standard",
+          imageUrl: processedImageUrls[0] || null,
+          price: String(price),
+          discounted_type: discountedType,
+          discounted_amount: String(discountedAmount),
+          selling_price: String(sellingPrice),
+          available_quantity: availableQuantity ? +availableQuantity : 5,
+        },
+      ];
+    }
+
     const data = await prisma.product.create({
       data: {
         product_name: productName,
@@ -56,12 +107,20 @@ export const AddProducts = async (
         product_name_tamil: productNameTamil,
         selling_price: String(sellingPrice),
         available_quantity: availableQuantity ? +availableQuantity : 5,
+        categoryId: categoryId || null,
+        variants: {
+          create: processedVariants,
+        },
+      },
+      include: {
+        variants: true,
       },
     });
 
     reply.code(200).send({
       status: true,
       message: "Added Successfully!",
+      data,
     });
   } catch (err) {
     reply.code(500).send({
@@ -73,15 +132,42 @@ export const AddProducts = async (
 };
 
 export const listAllProducts = async (
-  request: FastifyRequest<{ Querystring: { includeDeleted?: string } }>,
+  request: FastifyRequest<{
+    Querystring: {
+      includeDeleted?: string;
+      categories?: string;
+      category?: string;
+      categoryId?: string;
+    };
+  }>,
   reply: FastifyReply,
 ) => {
-  const { includeDeleted } = request.query;
+  const { includeDeleted, categories, category, categoryId } = request.query;
+  const rawCategories = categories || category || categoryId;
+
   try {
+    const whereClause: any = {};
+    if (includeDeleted !== "true") {
+      whereClause.isDeleted = false;
+    }
+
+    if (rawCategories && rawCategories !== "all") {
+      const catList = rawCategories
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean);
+
+      if (catList.length > 0) {
+        whereClause.OR = [
+          { categoryId: { in: catList } },
+          { category: { category_id: { in: catList } } },
+          { category: { category_name: { in: catList, mode: "insensitive" } } },
+        ];
+      }
+    }
+
     const productData = await prisma.product.findMany({
-      where: includeDeleted === "true" ? {} : {
-        isDeleted: false,
-      },
+      where: whereClause,
       select: {
         id: true,
         product_name: true,
@@ -96,13 +182,46 @@ export const listAllProducts = async (
         overall_rating: true,
         review_count: true,
         isDailyDeals: true,
-        available_quantity: true
+        available_quantity: true,
+        categoryId: true,
+        variants: {
+          select: {
+            id: true,
+            name: true,
+            imageUrl: true,
+            price: true,
+            discounted_type: true,
+            discounted_amount: true,
+            selling_price: true,
+            available_quantity: true,
+          },
+        },
+        category: {
+          select: {
+            id: true,
+            category_name: true,
+            category_id: true,
+            category_image: true,
+          },
+        },
       },
     });
 
+    const formattedProducts = productData.map((p: any) => ({
+      ...p,
+      variants: p.variants || [],
+      category: p.category
+        ? {
+            ...p.category,
+            name: p.category.category_name,
+            image_url: p.category.category_image,
+          }
+        : null,
+    }));
+
     reply.code(200).send({
       status: true,
-      data: productData,
+      data: formattedProducts,
     });
   } catch (err) {
     reply.code(500).send({
@@ -122,6 +241,8 @@ export const getSpecificProductData = async (
         id: request.params.id,
       },
       include: {
+        category: true,
+        variants: true,
         reviews: {
           select: {
             rating: true,
@@ -139,9 +260,20 @@ export const getSpecificProductData = async (
     });
 
     if (productInfo) {
+      const formatted = {
+        ...productInfo,
+        variants: (productInfo as any).variants || [],
+        category: (productInfo as any).category
+          ? {
+              ...(productInfo as any).category,
+              name: (productInfo as any).category.category_name,
+              image_url: (productInfo as any).category.category_image,
+            }
+          : null,
+      };
       reply.code(200).send({
         status: true,
-        data: productInfo,
+        data: formatted,
       });
     } else {
       reply.code(500).send({
@@ -175,6 +307,8 @@ export const UpdateProduct = async (
     discountedType,
     productNameTamil,
     availableQuantity,
+    categoryId,
+    variants,
   } = request.body;
 
   try {
@@ -205,6 +339,7 @@ export const UpdateProduct = async (
     if (description) updateData.description = description;
     if (descriptionTamil) updateData.description_tamil = descriptionTamil;
     if (availableQuantity) updateData.available_quantity = +availableQuantity;
+    if (categoryId !== undefined) updateData.categoryId = categoryId || null;
     if (price || discountedAmount || discountedType) {
       const finalPrice = price || existingProduct.price;
       const finalDiscountType =
@@ -238,9 +373,102 @@ export const UpdateProduct = async (
       );
     }
 
+    // Process Variants if supplied
+    if (variants && Array.isArray(variants) && variants.length > 0) {
+      const existingVariants = await prisma.productVariant.findMany({
+        where: { productId: id },
+      });
+      const incomingIds = new Set(variants.map((v: any) => v.id).filter(Boolean));
+
+      // Remove deleted variants
+      const toDelete = existingVariants.filter((v) => !incomingIds.has(v.id));
+      if (toDelete.length > 0) {
+        await prisma.productVariant.deleteMany({
+          where: { id: { in: toDelete.map((v) => v.id) } },
+        });
+      }
+
+      // Upsert incoming variants
+      for (let i = 0; i < variants.length; i++) {
+        const v = variants[i];
+        const vPrice = v.price || price || existingProduct.price;
+        const vDiscType = v.discountedType || v.discounted_type || discountedType || existingProduct.discounted_type || "percentage";
+        const vDiscAmount = v.discountedAmount || v.discounted_amount || discountedAmount || existingProduct.discounted_amount || "0";
+        let vSelling = 0;
+        if (vDiscType === "percentage") {
+          vSelling = Math.round(+vPrice - +vPrice * (+vDiscAmount / 100));
+        } else if (vDiscType === "mrp") {
+          vSelling = Math.round(+vPrice - +vDiscAmount);
+        }
+
+        const existingV = v.id ? existingVariants.find((ev) => ev.id === v.id) : null;
+
+        let vImg = v.imageUrl !== undefined ? v.imageUrl : (existingV ? existingV.imageUrl : null);
+        if (vImg && (vImg.startsWith("data:image/") || vImg.length > 500)) {
+          vImg = await uploadToS3(
+            vImg,
+            `${productName || existingProduct.product_name}-variant-${i}.jpg`
+          );
+        }
+
+        const vQty = v.availableQuantity !== undefined
+          ? +v.availableQuantity
+          : (v.available_quantity !== undefined ? +v.available_quantity : 5);
+
+        if (v.id && existingV) {
+          await prisma.productVariant.update({
+            where: { id: v.id },
+            data: {
+              name: v.name,
+              imageUrl: vImg,
+              price: String(vPrice),
+              discounted_type: vDiscType,
+              discounted_amount: String(vDiscAmount),
+              selling_price: String(vSelling),
+              available_quantity: vQty,
+            },
+          });
+        } else {
+          await prisma.productVariant.create({
+            data: {
+              productId: id,
+              name: v.name,
+              imageUrl: vImg || (updateData.imageUrl?.[0] || existingProduct.imageUrl?.[0] || null),
+              price: String(vPrice),
+              discounted_type: vDiscType,
+              discounted_amount: String(vDiscAmount),
+              selling_price: String(vSelling),
+              available_quantity: vQty,
+            },
+          });
+        }
+      }
+
+      // Sync base product price with first variant
+      const firstV = variants[0];
+      if (firstV) {
+        const fPrice = firstV.price || updateData.price || existingProduct.price;
+        const fDiscType = firstV.discountedType || updateData.discounted_type || existingProduct.discounted_type || "percentage";
+        const fDiscAmount = firstV.discountedAmount || updateData.discounted_amount || existingProduct.discounted_amount || "0";
+        let fSelling = 0;
+        if (fDiscType === "percentage") {
+          fSelling = Math.round(+fPrice - +fPrice * (+fDiscAmount / 100));
+        } else if (fDiscType === "mrp") {
+          fSelling = Math.round(+fPrice - +fDiscAmount);
+        }
+        updateData.price = String(fPrice);
+        updateData.discounted_type = fDiscType;
+        updateData.discounted_amount = String(fDiscAmount);
+        updateData.selling_price = String(fSelling);
+      }
+    }
+
     const updatedProduct = await prisma.product.update({
       where: { id },
       data: updateData,
+      include: {
+        variants: true,
+      },
     });
 
     reply.code(200).send({
@@ -333,6 +561,9 @@ export const getDailyDeals = async (
       where: {
         isDailyDeals: true,
         isDeleted: false,
+      },
+      include: {
+        variants: true,
       },
     });
 

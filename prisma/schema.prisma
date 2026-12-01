@@ -2,12 +2,6 @@ generator client {
   provider = "prisma-client-js"
 }
 
-generator markdown {
-  provider = "prisma-markdown"
-  output   = "./prisma.md"
-  title    = "FutureNature Backend Schema"
-}
-
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
@@ -54,10 +48,13 @@ model Product {
   review_count       Int         @default(0)
   isDailyDeals       Boolean     @default(false)
   isDeleted          Boolean     @default(false)
+  categoryId         String?
+  category           Category?   @relation(fields: [categoryId], references: [id])
   cart               CartItem[]
   order_items        OrderItem[]
   reviews            Review[]
   wishlistedBy       Wishlist[]
+  variants           ProductVariant[]
 }
 
 model Review {
@@ -105,15 +102,17 @@ model Cart {
 }
 
 model CartItem {
-  id                String  @id @default(uuid())
+  id                String          @id @default(uuid())
   selected_quantity String
   total_price       String
   discounted_price  String
   mrp_price         String
   cartId            String
   productId         String
-  cart              Cart    @relation(fields: [cartId], references: [id])
-  product           Product @relation(fields: [productId], references: [id])
+  variantId         String?
+  cart              Cart            @relation(fields: [cartId], references: [id])
+  product           Product         @relation(fields: [productId], references: [id])
+  variant           ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 }
 
 model Wishlist {
@@ -135,6 +134,7 @@ model Order {
   shippingPrice String @default("0")
   mrp_price        String
   paymentStatus    String      @default("PENDING")
+  order_status     String      @default("pending")
   paymentId        String?
   razorpayOrderId  String?
   addressId        String
@@ -146,15 +146,17 @@ model Order {
 }
 
 model OrderItem {
-  id                String  @id @default(uuid())
+  id                String          @id @default(uuid())
   orderId           String
   productId         String
+  variantId         String?
   selected_quantity String
   total_price       String
   discounted_price  String
   mrp_price         String
-  order             Order   @relation(fields: [orderId], references: [id])
-  product           Product @relation(fields: [productId], references: [id])
+  order             Order           @relation(fields: [orderId], references: [id])
+  product           Product         @relation(fields: [productId], references: [id])
+  variant           ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 }
 
 model Constants{
@@ -162,3 +164,60 @@ model Constants{
   name String
   boolean String
 }
+
+model Banner {
+  id              String   @id @default(uuid())
+  title           String?
+  desktopImageUrl String
+  mobileImageUrl  String?
+  desktopHref     String?
+  mobileHref      String?
+  isActive        Boolean  @default(true)
+  order           Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+}
+
+model Category {
+  id             String    @id @default(uuid())
+  category_name  String
+  category_id    String    @unique @default(uuid())
+  category_image String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  products       Product[]
+}
+
+model Blog {
+  id              String   @id @default(uuid())
+  title           String
+  subtitle        String
+  description     String
+  imageUrl        String
+  redirectionLink String?
+  order           Int      @default(0)
+  isActive        Boolean  @default(true)
+  isDeleted       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+}
+
+model ProductVariant {
+  id                 String      @id @default(uuid())
+  productId          String
+  product            Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name               String
+  imageUrl           String?
+  price              String
+  discounted_type    String      @default("percentage")
+  discounted_amount  String      @default("0")
+  selling_price      String
+  available_quantity Int         @default(5)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @default(now()) @updatedAt
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+}
+
+
+

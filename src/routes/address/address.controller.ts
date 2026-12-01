@@ -25,9 +25,17 @@ export const addAddress = async (
       state,
     } = request.body;
 
+    const trimmedReceiverName = receiverName?.trim();
+    if (!trimmedReceiverName) {
+      return reply.code(400).send({
+        status: false,
+        message: "Receiver's name is mandatory",
+      });
+    }
+
     const addressData = await prisma.address.create({
       data: {
-        receiverName,
+        receiverName: trimmedReceiverName,
         label,
         address1,
         address2,
@@ -49,6 +57,16 @@ export const addAddress = async (
       data: { ...rest, mobileNumber: phone_number },
     });
   } catch (err) {
+    console.error("Error in addAddress:", err);
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+      if (err.code === "P2003") {
+        return reply.code(401).send({
+          status: false,
+          message:
+            "User account not found in current database. Please log out and log in again.",
+        });
+      }
+    }
     reply.code(500).send({
       status: false,
       data: err,
@@ -87,7 +105,8 @@ export const editAddress = async (
         userId: request.user.id,
       },
       data: {
-        receiverName,
+        receiverName:
+          receiverName !== undefined ? receiverName.trim() : undefined,
         label,
         address1,
         address2,

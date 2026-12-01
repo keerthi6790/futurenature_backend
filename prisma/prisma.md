@@ -42,6 +42,7 @@ erDiagram
   Int review_count
   Boolean isDailyDeals
   Boolean isDeleted
+  String categoryId FK "nullable"
 }
 "Review" {
   String id PK
@@ -99,6 +100,7 @@ erDiagram
   String shippingPrice
   String mrp_price
   String paymentStatus
+  String order_status
   String paymentId "nullable"
   String razorpayOrderId "nullable"
   String addressId FK
@@ -119,6 +121,40 @@ erDiagram
   String name
   String boolean
 }
+"Banner" {
+  String id PK
+  String title "nullable"
+  String desktopImageUrl
+  String mobileImageUrl "nullable"
+  String desktopHref "nullable"
+  String mobileHref "nullable"
+  Boolean isActive
+  Int order
+  DateTime createdAt
+  DateTime updatedAt
+}
+"Category" {
+  String id PK
+  String category_name
+  String category_id UK
+  String category_image "nullable"
+  DateTime createdAt
+  DateTime updatedAt
+}
+"Blog" {
+  String id PK
+  String title
+  String subtitle
+  String description
+  String imageUrl
+  String redirectionLink "nullable"
+  Int order
+  Boolean isActive
+  Boolean isDeleted
+  DateTime createdAt
+  DateTime updatedAt
+}
+"Product" }o--o| "Category" : category
 "Review" }o--|| "User" : addedBy
 "Review" }o--|| "Product" : Product
 "Address" }o--|| "User" : User
@@ -177,6 +213,7 @@ Properties as follows:
 - `review_count`:
 - `isDailyDeals`:
 - `isDeleted`:
+- `categoryId`:
 
 ### `Review`
 
@@ -252,6 +289,7 @@ Properties as follows:
 - `shippingPrice`:
 - `mrp_price`:
 - `paymentStatus`:
+- `order_status`:
 - `paymentId`:
 - `razorpayOrderId`:
 - `addressId`:
@@ -277,3 +315,45 @@ Properties as follows:
 - `id`:
 - `name`:
 - `boolean`:
+
+### `Banner`
+
+Properties as follows:
+
+- `id`:
+- `title`:
+- `desktopImageUrl`:
+- `mobileImageUrl`:
+- `desktopHref`:
+- `mobileHref`:
+- `isActive`:
+- `order`:
+- `createdAt`:
+- `updatedAt`:
+
+### `Category`
+
+Properties as follows:
+
+- `id`:
+- `category_name`:
+- `category_id`:
+- `category_image`:
+- `createdAt`:
+- `updatedAt`:
+
+### `Blog`
+
+Properties as follows:
+
+- `id`:
+- `title`:
+- `subtitle`:
+- `description`:
+- `imageUrl`:
+- `redirectionLink`:
+- `order`:
+- `isActive`:
+- `isDeleted`:
+- `createdAt`:
+- `updatedAt`:
