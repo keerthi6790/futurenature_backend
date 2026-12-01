@@ -24,6 +24,7 @@ const getOrderById = (request, reply) => __awaiter(void 0, void 0, void 0, funct
                 items: {
                     include: {
                         product: true,
+                        variant: true,
                     },
                 },
                 address: true,
@@ -66,6 +67,7 @@ const getAllOrders = (request, reply) => __awaiter(void 0, void 0, void 0, funct
                 items: {
                     include: {
                         product: true,
+                        variant: true,
                     },
                 },
                 address: true,
@@ -101,6 +103,7 @@ const getMyOrders = (request, reply) => __awaiter(void 0, void 0, void 0, functi
                 items: {
                     include: {
                         product: true,
+                        variant: true,
                     },
                 },
                 address: true,

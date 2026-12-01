@@ -17,12 +17,13 @@ const Prisma_1 = __importDefault(require("../../utils/Prisma"));
 const addProductsToCart = (request, reply) => __awaiter(void 0, void 0, void 0, function* () {
     var _a, _b, _c, _d;
     try {
-        const { productId, cartId: providedCartId } = request.body;
+        const { productId, variantId, cartId: providedCartId } = request.body;
         const userId = request.user.id;
-        console.log(`[AddCart] User: ${userId}, Product: ${productId}, ProvidedCartId: ${providedCartId}`);
+        console.log(`[AddCart] User: ${userId}, Product: ${productId}, Variant: ${variantId}, ProvidedCartId: ${providedCartId}`);
         // 1. Fetch Product Data
         const productData = yield Prisma_1.default.product.findUnique({
             where: { id: productId },
+            include: { variants: true },
         });
         if (!productData || productData.isDeleted) {
             console.log(`[AddCart] Product not found or deleted: ${productId}`);
@@ -31,12 +32,27 @@ const addProductsToCart = (request, reply) => __awaiter(void 0, void 0, void 0, 
                 message: "Product not available",
             });
         }
-        if (productData.available_quantity <= 0) {
-            return reply.code(200).send({
-                status: false,
-                message: "Product is out of stock",
+        // Resolve Variant Data
+        let variantData = null;
+        if (variantId) {
+            variantData = yield Prisma_1.default.productVariant.findUnique({
+                where: { id: variantId },
             });
         }
+        if (!variantData && productData.variants && productData.variants.length > 0) {
+            variantData = productData.variants[0];
+        }
+        const availableStock = variantData ? variantData.available_quantity : productData.available_quantity;
+        if (availableStock <= 0) {
+            return reply.code(200).send({
+                status: false,
+                message: variantData ? `Variant "${variantData.name}" is out of stock` : "Product is out of stock",
+            });
+        }
+        const activePrice = variantData ? variantData.price : productData.price;
+        const activeDiscountedAmount = variantData ? variantData.discounted_amount : productData.discounted_amount;
+        const activeSellingPrice = variantData ? variantData.selling_price : productData.selling_price;
+        const activeVariantId = variantData ? variantData.id : null;
         // 2. Resolve Cart ID (Find existing or leave for creation)
         let finalCartId = providedCartId;
         if (!finalCartId) {
@@ -55,20 +71,21 @@ const addProductsToCart = (request, reply) => __awaiter(void 0, void 0, void 0, 
             cartData = yield Prisma_1.default.cart.create({
                 data: {
                     userId: userId,
-                    discounted_price: productData.discounted_amount || "0",
-                    mrp_price: productData.price || "0",
-                    total_price: productData.selling_price || "0",
+                    discounted_price: activeDiscountedAmount || "0",
+                    mrp_price: activePrice || "0",
+                    total_price: activeSellingPrice || "0",
                     shippingPrice: "0",
                 },
             });
             finalCartId = cartData.id;
-            yield Prisma_1.default.$transaction([
+            const initialTx = [
                 Prisma_1.default.cartItem.create({
                     data: {
                         productId: productId,
-                        discounted_price: productData.discounted_amount || "0",
-                        mrp_price: productData.price || "0",
-                        total_price: productData.selling_price || "0",
+                        variantId: activeVariantId,
+                        discounted_price: activeDiscountedAmount || "0",
+                        mrp_price: activePrice || "0",
+                        total_price: activeSellingPrice || "0",
                         selected_quantity: "1",
                         cartId: finalCartId,
                     },
@@ -77,7 +94,14 @@ const addProductsToCart = (request, reply) => __awaiter(void 0, void 0, void 0, 
                     where: { id: productId },
                     data: { available_quantity: { decrement: 1 } },
                 }),
-            ]);
+            ];
+            if (activeVariantId) {
+                initialTx.push(Prisma_1.default.productVariant.update({
+                    where: { id: activeVariantId },
+                    data: { available_quantity: { decrement: 1 } },
+                }));
+            }
+            yield Prisma_1.default.$transaction(initialTx);
         }
         else {
             console.log(`[AddCart] Adding to existing cart: ${finalCartId}`);
@@ -94,15 +118,16 @@ const addProductsToCart = (request, reply) => __awaiter(void 0, void 0, void 0, 
                 where: {
                     cartId: finalCartId,
                     productId: productId,
+                    variantId: activeVariantId,
                 },
             });
             if (existingItem) {
                 console.log(`[AddCart] Item exists, updating quantity: ${existingItem.id}`);
                 const newQuantity = Number(existingItem.selected_quantity) + 1;
-                const newDiscountedPrice = String(Number(productData.discounted_amount || 0) * newQuantity);
-                const newMrpPrice = String(Number(productData.price || 0) * newQuantity);
-                const newTotalPrice = String(Number(productData.selling_price || 0) * newQuantity);
-                yield Prisma_1.default.$transaction([
+                const newDiscountedPrice = String(Number(activeDiscountedAmount || 0) * newQuantity);
+                const newMrpPrice = String(Number(activePrice || 0) * newQuantity);
+                const newTotalPrice = String(Number(activeSellingPrice || 0) * newQuantity);
+                const updateTx = [
                     Prisma_1.default.cartItem.update({
                         where: { id: existingItem.id },
                         data: {
@@ -116,17 +141,25 @@ const addProductsToCart = (request, reply) => __awaiter(void 0, void 0, void 0, 
                         where: { id: productId },
                         data: { available_quantity: { decrement: 1 } },
                     }),
-                ]);
+                ];
+                if (activeVariantId) {
+                    updateTx.push(Prisma_1.default.productVariant.update({
+                        where: { id: activeVariantId },
+                        data: { available_quantity: { decrement: 1 } },
+                    }));
+                }
+                yield Prisma_1.default.$transaction(updateTx);
             }
             else {
                 console.log(`[AddCart] Item not in cart, creating new CartItem`);
-                yield Prisma_1.default.$transaction([
+                const createTx = [
                     Prisma_1.default.cartItem.create({
                         data: {
                             productId: productId,
-                            discounted_price: productData.discounted_amount || "0",
-                            mrp_price: productData.price || "0",
-                            total_price: productData.selling_price || "0",
+                            variantId: activeVariantId,
+                            discounted_price: activeDiscountedAmount || "0",
+                            mrp_price: activePrice || "0",
+                            total_price: activeSellingPrice || "0",
                             selected_quantity: "1",
                             cartId: finalCartId,
                         },
@@ -135,7 +168,14 @@ const addProductsToCart = (request, reply) => __awaiter(void 0, void 0, void 0, 
                         where: { id: productId },
                         data: { available_quantity: { decrement: 1 } },
                     }),
-                ]);
+                ];
+                if (activeVariantId) {
+                    createTx.push(Prisma_1.default.productVariant.update({
+                        where: { id: activeVariantId },
+                        data: { available_quantity: { decrement: 1 } },
+                    }));
+                }
+                yield Prisma_1.default.$transaction(createTx);
             }
             // 4. Recalculate Cart totals and Cleanup orphans
             const allItems = yield Prisma_1.default.cartItem.findMany({
@@ -281,6 +321,7 @@ const getAllCartItem = (request, reply) => __awaiter(void 0, void 0, void 0, fun
                 cart_item: {
                     include: {
                         product: true,
+                        variant: true,
                     },
                 },
             },
@@ -318,7 +359,7 @@ const deleteCartItem = (request, reply) => __awaiter(void 0, void 0, void 0, fun
                     { cart: { userId: userId } },
                 ],
             },
-            include: { product: true },
+            include: { product: true, variant: true },
         });
         if (!cartItemToDelete) {
             console.log(`[DeleteCart] Item not found for deletion: ${cartItemId}`);
@@ -333,22 +374,33 @@ const deleteCartItem = (request, reply) => __awaiter(void 0, void 0, void 0, fun
                 cartId: cartId,
             },
         });
+        const deleteOps = [
+            Prisma_1.default.cartItem.delete({
+                where: {
+                    id: targetItemId,
+                },
+            }),
+            Prisma_1.default.product.update({
+                where: { id: cartItemToDelete.productId },
+                data: {
+                    available_quantity: {
+                        increment: Number(cartItemToDelete.selected_quantity),
+                    },
+                },
+            }),
+        ];
+        if (cartItemToDelete.variantId) {
+            deleteOps.push(Prisma_1.default.productVariant.update({
+                where: { id: cartItemToDelete.variantId },
+                data: {
+                    available_quantity: {
+                        increment: Number(cartItemToDelete.selected_quantity),
+                    },
+                },
+            }));
+        }
         if (cartItems.length > 1) {
-            yield Prisma_1.default.$transaction([
-                Prisma_1.default.cartItem.delete({
-                    where: {
-                        id: targetItemId,
-                    },
-                }),
-                Prisma_1.default.product.update({
-                    where: { id: cartItemToDelete.productId },
-                    data: {
-                        available_quantity: {
-                            increment: Number(cartItemToDelete.selected_quantity),
-                        },
-                    },
-                }),
-            ]);
+            yield Prisma_1.default.$transaction(deleteOps);
             // Recalculate totals
             const remainingItems = yield Prisma_1.default.cartItem.findMany({
                 where: { cartId: cartId },
@@ -402,26 +454,12 @@ const deleteCartItem = (request, reply) => __awaiter(void 0, void 0, void 0, fun
             });
         }
         else {
-            yield Prisma_1.default.$transaction([
-                Prisma_1.default.cartItem.delete({
-                    where: {
-                        id: targetItemId,
-                    },
-                }),
-                Prisma_1.default.product.update({
-                    where: { id: cartItemToDelete.productId },
-                    data: {
-                        available_quantity: {
-                            increment: Number(cartItemToDelete.selected_quantity),
-                        },
-                    },
-                }),
-                Prisma_1.default.cart.delete({
-                    where: {
-                        id: cartId,
-                    },
-                }),
-            ]);
+            deleteOps.push(Prisma_1.default.cart.delete({
+                where: {
+                    id: cartId,
+                },
+            }));
+            yield Prisma_1.default.$transaction(deleteOps);
             reply.code(200).send({
                 status: true,
                 data: [],
@@ -459,7 +497,7 @@ const updateCartItemQuantity = (request, reply) => __awaiter(void 0, void 0, voi
                     { cart: { userId: userId } },
                 ],
             },
-            include: { product: true },
+            include: { product: true, variant: true },
         });
         if (!item) {
             console.log(`[UpdateQty] Item not found: ${cartItemId}`);
@@ -469,19 +507,24 @@ const updateCartItemQuantity = (request, reply) => __awaiter(void 0, void 0, voi
             });
         }
         const product = item.product;
+        const variant = item.variant;
         const oldQuantity = Number(item.selected_quantity);
         const quantityDelta = quantity - oldQuantity;
-        if (quantityDelta > 0 && product.available_quantity < quantityDelta) {
+        const availableStock = variant ? variant.available_quantity : product.available_quantity;
+        if (quantityDelta > 0 && availableStock < quantityDelta) {
             return reply.code(200).send({
                 status: false,
-                message: `Only ${product.available_quantity} more items available`,
+                message: `Only ${availableStock} more items available`,
             });
         }
-        // 2. Update the item and product stock
-        const newDiscountedPrice = String(Number(product.discounted_amount || 0) * quantity);
-        const newMrpPrice = String(Number(product.price || 0) * quantity);
-        const newTotalPrice = String(Number(product.selling_price || 0) * quantity);
-        yield Prisma_1.default.$transaction([
+        // 2. Update the item and product/variant stock
+        const unitDiscount = variant ? Number(variant.discounted_amount || 0) : Number(product.discounted_amount || 0);
+        const unitPrice = variant ? Number(variant.price || 0) : Number(product.price || 0);
+        const unitSelling = variant ? Number(variant.selling_price || 0) : Number(product.selling_price || 0);
+        const newDiscountedPrice = String(unitDiscount * quantity);
+        const newMrpPrice = String(unitPrice * quantity);
+        const newTotalPrice = String(unitSelling * quantity);
+        const updateOps = [
             Prisma_1.default.cartItem.update({
                 where: { id: item.id },
                 data: {
@@ -495,7 +538,14 @@ const updateCartItemQuantity = (request, reply) => __awaiter(void 0, void 0, voi
                 where: { id: product.id },
                 data: { available_quantity: { decrement: quantityDelta } },
             }),
-        ]);
+        ];
+        if (variant) {
+            updateOps.push(Prisma_1.default.productVariant.update({
+                where: { id: variant.id },
+                data: { available_quantity: { decrement: quantityDelta } },
+            }));
+        }
+        yield Prisma_1.default.$transaction(updateOps);
         // 3. Recalculate totals
         const allItems = yield Prisma_1.default.cartItem.findMany({
             where: { cartId: cartId },
