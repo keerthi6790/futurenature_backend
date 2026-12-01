@@ -29,9 +29,16 @@ const client_1 = require("@prisma/client");
 const addAddress = (request, reply) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const { receiverName, label, address1, address2, address3, address4, city, district, mobileNumber, pincode, state, } = request.body;
+        const trimmedReceiverName = receiverName === null || receiverName === void 0 ? void 0 : receiverName.trim();
+        if (!trimmedReceiverName) {
+            return reply.code(400).send({
+                status: false,
+                message: "Receiver's name is mandatory",
+            });
+        }
         const addressData = yield Prisma_1.default.address.create({
             data: {
-                receiverName,
+                receiverName: trimmedReceiverName,
                 label,
                 address1,
                 address2,
@@ -53,6 +60,15 @@ const addAddress = (request, reply) => __awaiter(void 0, void 0, void 0, functio
         });
     }
     catch (err) {
+        console.error("Error in addAddress:", err);
+        if (err instanceof client_1.Prisma.PrismaClientKnownRequestError) {
+            if (err.code === "P2003") {
+                return reply.code(401).send({
+                    status: false,
+                    message: "User account not found in current database. Please log out and log in again.",
+                });
+            }
+        }
         reply.code(500).send({
             status: false,
             data: err,
@@ -70,7 +86,7 @@ const editAddress = (request, reply) => __awaiter(void 0, void 0, void 0, functi
                 userId: request.user.id,
             },
             data: {
-                receiverName,
+                receiverName: receiverName !== undefined ? receiverName.trim() : undefined,
                 label,
                 address1,
                 address2,

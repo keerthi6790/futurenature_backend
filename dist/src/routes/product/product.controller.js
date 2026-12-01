@@ -16,7 +16,7 @@ exports.toggleDailyDeal = exports.getDailyDeals = exports.RestoreProduct = expor
 const Prisma_1 = __importDefault(require("../../utils/Prisma"));
 const s3_utils_1 = require("../../utils/s3.utils");
 const AddProducts = (request, reply) => __awaiter(void 0, void 0, void 0, function* () {
-    const { description, imageUrl, price, productName, descriptionTamil, discountedAmount, discountedType, productNameTamil, availableQuantity, categoryId, } = request.body;
+    const { description, imageUrl, price, productName, descriptionTamil, discountedAmount, discountedType, productNameTamil, availableQuantity, categoryId, variants, } = request.body;
     try {
         if (!request.user.isAdmin) {
             return reply.code(403).send({
@@ -37,6 +37,51 @@ const AddProducts = (request, reply) => __awaiter(void 0, void 0, void 0, functi
             }
             return img;
         })));
+        // Process Variants
+        let processedVariants = [];
+        if (variants && Array.isArray(variants) && variants.length > 0) {
+            processedVariants = yield Promise.all(variants.map((v, index) => __awaiter(void 0, void 0, void 0, function* () {
+                const vPrice = v.price || price;
+                const vDiscType = v.discountedType || v.discounted_type || discountedType || "percentage";
+                const vDiscAmount = v.discountedAmount || v.discounted_amount || discountedAmount || "0";
+                let vSellingPrice = 0;
+                if (vDiscType === "percentage") {
+                    vSellingPrice = Math.round(+vPrice - +vPrice * (+vDiscAmount / 100));
+                }
+                else if (vDiscType === "mrp") {
+                    vSellingPrice = Math.round(+vPrice - +vDiscAmount);
+                }
+                let vImg = v.imageUrl || null;
+                if (vImg && (vImg.startsWith("data:image/") || vImg.length > 500)) {
+                    vImg = yield (0, s3_utils_1.uploadToS3)(vImg, `${productName}-variant-${index}.jpg`);
+                }
+                const vQty = v.availableQuantity !== undefined
+                    ? +v.availableQuantity
+                    : (v.available_quantity !== undefined ? +v.available_quantity : 5);
+                return {
+                    name: v.name,
+                    imageUrl: vImg || (processedImageUrls[0] || null),
+                    price: String(vPrice),
+                    discounted_type: vDiscType,
+                    discounted_amount: String(vDiscAmount),
+                    selling_price: String(vSellingPrice),
+                    available_quantity: vQty,
+                };
+            })));
+        }
+        else {
+            processedVariants = [
+                {
+                    name: "Standard",
+                    imageUrl: processedImageUrls[0] || null,
+                    price: String(price),
+                    discounted_type: discountedType,
+                    discounted_amount: String(discountedAmount),
+                    selling_price: String(sellingPrice),
+                    available_quantity: availableQuantity ? +availableQuantity : 5,
+                },
+            ];
+        }
         const data = yield Prisma_1.default.product.create({
             data: {
                 product_name: productName,
@@ -50,11 +95,18 @@ const AddProducts = (request, reply) => __awaiter(void 0, void 0, void 0, functi
                 selling_price: String(sellingPrice),
                 available_quantity: availableQuantity ? +availableQuantity : 5,
                 categoryId: categoryId || null,
+                variants: {
+                    create: processedVariants,
+                },
+            },
+            include: {
+                variants: true,
             },
         });
         reply.code(200).send({
             status: true,
             message: "Added Successfully!",
+            data,
         });
     }
     catch (err) {
@@ -105,6 +157,18 @@ const listAllProducts = (request, reply) => __awaiter(void 0, void 0, void 0, fu
                 isDailyDeals: true,
                 available_quantity: true,
                 categoryId: true,
+                variants: {
+                    select: {
+                        id: true,
+                        name: true,
+                        imageUrl: true,
+                        price: true,
+                        discounted_type: true,
+                        discounted_amount: true,
+                        selling_price: true,
+                        available_quantity: true,
+                    },
+                },
                 category: {
                     select: {
                         id: true,
@@ -115,7 +179,7 @@ const listAllProducts = (request, reply) => __awaiter(void 0, void 0, void 0, fu
                 },
             },
         });
-        const formattedProducts = productData.map((p) => (Object.assign(Object.assign({}, p), { category: p.category
+        const formattedProducts = productData.map((p) => (Object.assign(Object.assign({}, p), { variants: p.variants || [], category: p.category
                 ? Object.assign(Object.assign({}, p.category), { name: p.category.category_name, image_url: p.category.category_image }) : null })));
         reply.code(200).send({
             status: true,
@@ -138,6 +202,7 @@ const getSpecificProductData = (request, reply) => __awaiter(void 0, void 0, voi
             },
             include: {
                 category: true,
+                variants: true,
                 reviews: {
                     select: {
                         rating: true,
@@ -153,7 +218,7 @@ const getSpecificProductData = (request, reply) => __awaiter(void 0, void 0, voi
             },
         });
         if (productInfo) {
-            const formatted = Object.assign(Object.assign({}, productInfo), { category: productInfo.category
+            const formatted = Object.assign(Object.assign({}, productInfo), { variants: productInfo.variants || [], category: productInfo.category
                     ? Object.assign(Object.assign({}, productInfo.category), { name: productInfo.category.category_name, image_url: productInfo.category.category_image }) : null });
             reply.code(200).send({
                 status: true,
@@ -176,8 +241,9 @@ const getSpecificProductData = (request, reply) => __awaiter(void 0, void 0, voi
 });
 exports.getSpecificProductData = getSpecificProductData;
 const UpdateProduct = (request, reply) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b;
     const { id } = request.params;
-    const { description, imageUrl, price, productName, descriptionTamil, discountedAmount, discountedType, productNameTamil, availableQuantity, categoryId, } = request.body;
+    const { description, imageUrl, price, productName, descriptionTamil, discountedAmount, discountedType, productNameTamil, availableQuantity, categoryId, variants, } = request.body;
     try {
         if (!request.user.isAdmin) {
             return reply.code(403).send({
@@ -232,9 +298,94 @@ const UpdateProduct = (request, reply) => __awaiter(void 0, void 0, void 0, func
                 return img;
             })));
         }
+        // Process Variants if supplied
+        if (variants && Array.isArray(variants) && variants.length > 0) {
+            const existingVariants = yield Prisma_1.default.productVariant.findMany({
+                where: { productId: id },
+            });
+            const incomingIds = new Set(variants.map((v) => v.id).filter(Boolean));
+            // Remove deleted variants
+            const toDelete = existingVariants.filter((v) => !incomingIds.has(v.id));
+            if (toDelete.length > 0) {
+                yield Prisma_1.default.productVariant.deleteMany({
+                    where: { id: { in: toDelete.map((v) => v.id) } },
+                });
+            }
+            // Upsert incoming variants
+            for (let i = 0; i < variants.length; i++) {
+                const v = variants[i];
+                const vPrice = v.price || price || existingProduct.price;
+                const vDiscType = v.discountedType || v.discounted_type || discountedType || existingProduct.discounted_type || "percentage";
+                const vDiscAmount = v.discountedAmount || v.discounted_amount || discountedAmount || existingProduct.discounted_amount || "0";
+                let vSelling = 0;
+                if (vDiscType === "percentage") {
+                    vSelling = Math.round(+vPrice - +vPrice * (+vDiscAmount / 100));
+                }
+                else if (vDiscType === "mrp") {
+                    vSelling = Math.round(+vPrice - +vDiscAmount);
+                }
+                const existingV = v.id ? existingVariants.find((ev) => ev.id === v.id) : null;
+                let vImg = v.imageUrl !== undefined ? v.imageUrl : (existingV ? existingV.imageUrl : null);
+                if (vImg && (vImg.startsWith("data:image/") || vImg.length > 500)) {
+                    vImg = yield (0, s3_utils_1.uploadToS3)(vImg, `${productName || existingProduct.product_name}-variant-${i}.jpg`);
+                }
+                const vQty = v.availableQuantity !== undefined
+                    ? +v.availableQuantity
+                    : (v.available_quantity !== undefined ? +v.available_quantity : 5);
+                if (v.id && existingV) {
+                    yield Prisma_1.default.productVariant.update({
+                        where: { id: v.id },
+                        data: {
+                            name: v.name,
+                            imageUrl: vImg,
+                            price: String(vPrice),
+                            discounted_type: vDiscType,
+                            discounted_amount: String(vDiscAmount),
+                            selling_price: String(vSelling),
+                            available_quantity: vQty,
+                        },
+                    });
+                }
+                else {
+                    yield Prisma_1.default.productVariant.create({
+                        data: {
+                            productId: id,
+                            name: v.name,
+                            imageUrl: vImg || (((_a = updateData.imageUrl) === null || _a === void 0 ? void 0 : _a[0]) || ((_b = existingProduct.imageUrl) === null || _b === void 0 ? void 0 : _b[0]) || null),
+                            price: String(vPrice),
+                            discounted_type: vDiscType,
+                            discounted_amount: String(vDiscAmount),
+                            selling_price: String(vSelling),
+                            available_quantity: vQty,
+                        },
+                    });
+                }
+            }
+            // Sync base product price with first variant
+            const firstV = variants[0];
+            if (firstV) {
+                const fPrice = firstV.price || updateData.price || existingProduct.price;
+                const fDiscType = firstV.discountedType || updateData.discounted_type || existingProduct.discounted_type || "percentage";
+                const fDiscAmount = firstV.discountedAmount || updateData.discounted_amount || existingProduct.discounted_amount || "0";
+                let fSelling = 0;
+                if (fDiscType === "percentage") {
+                    fSelling = Math.round(+fPrice - +fPrice * (+fDiscAmount / 100));
+                }
+                else if (fDiscType === "mrp") {
+                    fSelling = Math.round(+fPrice - +fDiscAmount);
+                }
+                updateData.price = String(fPrice);
+                updateData.discounted_type = fDiscType;
+                updateData.discounted_amount = String(fDiscAmount);
+                updateData.selling_price = String(fSelling);
+            }
+        }
         const updatedProduct = yield Prisma_1.default.product.update({
             where: { id },
             data: updateData,
+            include: {
+                variants: true,
+            },
         });
         reply.code(200).send({
             status: true,
@@ -313,6 +464,9 @@ const getDailyDeals = (request, reply) => __awaiter(void 0, void 0, void 0, func
             where: {
                 isDailyDeals: true,
                 isDeleted: false,
+            },
+            include: {
+                variants: true,
             },
         });
         reply.code(200).send({

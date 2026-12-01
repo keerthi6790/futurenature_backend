@@ -38,7 +38,12 @@ exports.$ref = exports.addressSchema = void 0;
 const fastify_zod_1 = require("fastify-zod");
 const z = __importStar(require("zod"));
 const AddAddressRequestSchema = z.object({
-    receiverName: z.string().optional(),
+    receiverName: z
+        .string({
+        required_error: "Receiver's name is mandatory",
+    })
+        .trim()
+        .min(1, { message: "Receiver's name is mandatory" }),
     label: z.string().default("Home"),
     address1: z.string({
         required_error: "Address 1 is mandatory",
@@ -75,7 +80,13 @@ const AddAddressRequestSchema = z.object({
         .regex(/^\+?[1-9]\d{1,10}$/, { message: "Invalid mobile number format." }),
 });
 const EditAddressRequestSchema = z.object({
-    receiverName: z.string().optional(),
+    receiverName: z
+        .string({
+        required_error: "Receiver's name is mandatory",
+    })
+        .trim()
+        .min(1, { message: "Receiver's name cannot be empty" })
+        .optional(),
     label: z.string().optional(),
     address1: z
         .string({

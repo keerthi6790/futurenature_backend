@@ -41,6 +41,7 @@ const AddCartRequestSchema = z.object({
     productId: z.string({
         required_error: "Product Id is mandatory",
     }),
+    variantId: z.string().optional(),
     cartId: z.string().optional(),
 });
 const DeleteCartRequestSchema = z.object({

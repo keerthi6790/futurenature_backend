@@ -34,6 +34,10 @@ const banner_schema_1 = require("./routes/banner/banner.schema");
 const banner_route_1 = require("./routes/banner/banner.route");
 const category_schema_1 = require("./routes/category/category.schema");
 const category_route_1 = require("./routes/category/category.route");
+const blog_schema_1 = require("./routes/blog/blog.schema");
+const blog_route_1 = require("./routes/blog/blog.route");
+const upload_schema_1 = require("./routes/upload/upload.schema");
+const upload_route_1 = require("./routes/upload/upload.route");
 const cors_1 = __importDefault(require("@fastify/cors"));
 const swagger_1 = __importDefault(require("@fastify/swagger"));
 const swagger_ui_1 = __importDefault(require("@fastify/swagger-ui"));
@@ -79,9 +83,15 @@ server.decorate("authenticate", (req, reply) => __awaiter(void 0, void 0, void 0
     if (!token) {
         return reply.status(401).send({ message: "Login First" });
     }
-    // here decoded will be a different type by default but we want it to be of user-payload type
-    const decoded = req.jwt.verify(token);
-    req.user = decoded;
+    try {
+        const decoded = req.jwt.verify(token);
+        req.user = decoded;
+    }
+    catch (err) {
+        return reply
+            .status(401)
+            .send({ message: "Session expired or invalid, please login again" });
+    }
 }));
 server.register(cors_1.default, {
     origin: [
@@ -129,6 +139,8 @@ for (let schema of [
     ...contact_schema_1.contactSchemas,
     ...banner_schema_1.bannerSchemas,
     ...category_schema_1.categorySchemas,
+    ...blog_schema_1.blogSchemas,
+    ...upload_schema_1.uploadSchemas,
 ]) {
     server.addSchema(schema);
 }
@@ -144,6 +156,8 @@ server.register(payment_route_1.PaymentRoutes, { prefix: "api/payment" });
 server.register(order_route_1.OrderRoutes, { prefix: "api/order" });
 server.register(banner_route_1.BannerRoutes, { prefix: "api/banner" });
 server.register(category_route_1.CategoryRoutes, { prefix: "api/category" });
+server.register(blog_route_1.BlogRoutes, { prefix: "api/blog" });
+server.register(upload_route_1.UploadRoutes, { prefix: "api/upload" });
 server
     .listen({ port: 8081, host: "0.0.0.0" })
     .then(() => console.log(`Process running on http://localhost:8081`))
